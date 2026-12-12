@@ -1,5 +1,5 @@
 # Log Eksperimen Walled N-Queen
-
+Tanggal pengukuran terakhir: 2 Desember 2026.
 ## V4: segmentasi empat arah dan komponen independen
 
 V4 memberi setiap sel bebas ID segmen horizontal, vertikal, diagonal utama,
@@ -66,12 +66,71 @@ V4 dipromosikan ke `Solver/fiks/walledQueen.cpp` karena lulus seluruh uji
 konfigurasi yang dijalankan dan jauh lebih cepat pada simulasi 27 kasus.
 `npm run build:solvers -- --native` berhasil untuk kedua solver aktif.
 
-## Catatan versi final yang disubmit
+## V9: verifikasi dan benchmark WASM
 
-V4 adalah versi yang diuji pada benchmark di atas dan pernah dipromosikan ke
-solver aktif. Versi final yang disubmit kemudian menjadi V9:
-`PunyaAle/walledQueen/walledQueenv9.cpp` identik byte-per-byte dengan
-`Solver/fiks/walledQueen.cpp`. V9 menambahkan DFS iteratif, batas komponen
-dinamis, dan tabel transposisi. Log ini belum memuat verifikasi maupun benchmark
-khusus V9; seluruh angka V4 di atas tetap merupakan data historis V4 dan tidak
-boleh dianggap sebagai hasil V9.
+V9 adalah versi final yang disubmit. `PunyaAle/walledQueen/walledQueenv9.cpp`
+identik byte-per-byte dengan `Solver/fiks/walledQueen.cpp`. Untuk papan tanpa
+wall, V9 memakai fast path bitmask N-Queen dan simetri refleksi. Pada papan
+ber-wall, V9 membentuk segmen serang empat arah dan komponen independen, lalu
+mencari solusi tiap komponen dengan DFS iteratif, MRV, bound empat arah,
+pemeriksaan bound komponen dinamis, dan tabel transposisi.
+
+### Verifikasi hasil
+
+V9 dibandingkan dengan V4 pada suite 27 papan, tiga jenis untuk setiap N=4–12:
+papan kosong, satu wall di `(floor(N/2), floor(N/2))`, dan pemisah silang pada
+indeks `floor(N/2)` (satu baris dan satu kolom penuh wall) yang membentuk empat
+komponen. Untuk setiap papan, himpunan board keluaran V9 identik dengan V4.
+Pemeriksa independen juga memastikan
+setiap board V9 valid terhadap aturan serangan yang diputus wall dan tidak ada
+board duplikat. Pada papan kosong, jumlah hasil cocok dengan jumlah solusi
+Normal yang diketahui untuk semua N=4–12. Pengujian ini adalah sampel
+terstruktur, bukan enumerasi seluruh konfigurasi wall; kesamaan dengan V4
+memvalidasi terhadap baseline yang hasilnya telah diperiksa pada eksperimen
+V4, bukan bukti formal untuk semua papan.
+
+### Benchmark WASM head-to-head
+
+Kedua solver dibangun dengan `npm run build:solvers -- --native`, Emscripten
+7.0.0, `-O2`, dan C++17. Pengukuran dijalankan pada Node.js 24.13.0. Setiap
+solver/papan menjalankan satu run validasi/warm-up lalu tujuh sampel timed
+masing-masing dalam instance WASM baru. Timer hanya mengukur pemanggilan
+`nq_solve()`; total best dan total median menjumlahkan hasil best dan median
+per papan pada 27 kasus. Karena ini benchmark Node lokal, bukan leaderboard,
+hasilnya tidak digabungkan dengan angka dari run atau mesin sebelumnya. Detail
+CPU host tidak tercatat.
+
+| Solver | Total best (ms) | Total median (ms) |
+| --- | ---: | ---: |
+| V4 | 91,1595 | 99,5615 |
+| V9 | 51,6239 | 61,6515 |
+
+Pada suite ini V9 memangkas total best sekitar 43,4% dan total median sekitar
+38,1% dibanding V4. Namun V9 tidak menang pada setiap papan: untuk pola
+pemisah silang N=11, best/median V9 adalah 2,2095/3,6117 ms, sedangkan V4
+2,0075/2,2462 ms; pada N=12 nilainya 12,3232/16,6983 ms berbanding
+9,6196/12,5657 ms. Jadi hasil agregat mendukung V9 pada suite tersebut, tetapi
+belum membuktikan peningkatan universal atau pencapaian target leaderboard.
+
+### Pengukuran memori N=12
+
+Memori diukur dengan `MemoryProbe` yang sama dengan tester: dua run dengan pola
+memori saling komplemen, pengukuran dilakukan setelah solver dan packing hasil.
+Angka berikut adalah total byte tertulis (static + stack + heap) pada tiga
+papan N=12; ini bukan jumlah heap peak suite 27 kasus.
+
+| Papan N=12 | V4 total (byte) | V9 total (byte) | V4 heap (byte) | V9 heap (byte) |
+| --- | ---: | ---: | ---: | ---: |
+| Kosong | 1.592.612 | 1.592.512 | 1.590.948 | 1.590.948 |
+| Satu wall tengah | 459.700 | 773.540 | 355.708 | 754.360 |
+| Pemisah silang, empat komponen | 11.935.163 | 11.791.083 | 11.831.967 | 11.778.636 |
+
+Kasus satu wall menunjukkan tambahan penggunaan memori V9; tabel transposisi
+dapat dialokasikan setelah pencarian melewati 3.000 simpul. Pada papan
+pemisah silang, penyimpanan 64.000 board optimum mendominasi penggunaan heap.
+Pengukuran memori ini hanya mencakup tiga pola N=12, jadi tidak digunakan untuk
+mengklaim peringkat Lightest atau total memori leaderboard.
+
+V4 tetap merupakan tahap eksperimen terdahulu dan angka pada bagian V4 di atas
+tetap historis. Benchmark V9 di bagian ini adalah pengukuran baru yang
+terpisah; hasil V4 sebelumnya tidak boleh dilaporkan sebagai hasil V9.
