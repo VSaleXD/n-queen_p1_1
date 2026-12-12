@@ -1,13 +1,13 @@
-#include "nqueens.h"
-
 #include <vector>
 
-static void backtrack(int n, int row, unsigned int full,
-                      unsigned int columns, unsigned int diagonalLeft,
-                      unsigned int diagonalRight, int pos[12],
-                      std::vector<std::vector<int>>& solutions) {
-  const int last = n - 1;
-  if (row == n - 2) {
+template <int N, int Row>
+static inline void backtrack(unsigned int columns, unsigned int diagonalLeft,
+                             unsigned int diagonalRight, int pos[12],
+                             std::vector<std::vector<int>>& solutions) {
+  constexpr unsigned int full = (1U << N) - 1U;
+  constexpr int last = N - 1;
+
+  if constexpr (Row == N - 2) {
     unsigned int available =
         full & ~(columns | diagonalLeft | diagonalRight);
     while (available != 0U) {
@@ -17,62 +17,59 @@ static void backtrack(int n, int row, unsigned int full,
       const unsigned int nextCols = columns | bit1;
       const unsigned int nextD1 = ((diagonalLeft | bit1) << 1) & full;
       const unsigned int nextD2 = (diagonalRight | bit1) >> 1;
-      unsigned int lastAvailable = full & ~(nextCols | nextD1 | nextD2);
-      if (lastAvailable == 0U) continue;
+      unsigned int lastAvail = full & ~(nextCols | nextD1 | nextD2);
+      if (lastAvail == 0U) continue;
 
-      pos[row] = __builtin_ctz(bit1);
-      while (lastAvailable != 0U) {
-        const unsigned int bit2 = lastAvailable & (0U - lastAvailable);
-        lastAvailable ^= bit2;
-        pos[last] = __builtin_ctz(bit2);
+      pos[N - 2] = __builtin_ctz(bit1);
 
-        solutions.emplace_back(pos, pos + n);
-        for (int r = 0; r < n; ++r) pos[r] = last - pos[r];
-        solutions.emplace_back(pos, pos + n);
-        for (int r = 0; r < n; ++r) pos[r] = last - pos[r];
+      while (lastAvail != 0U) {
+        const unsigned int bit2 = lastAvail & (0U - lastAvail);
+        lastAvail ^= bit2;
+        pos[N - 1] = __builtin_ctz(bit2);
+
+        solutions.emplace_back(pos, pos + N);
+
+        for (int r = 0; r < N; ++r) pos[r] = last - pos[r];
+        solutions.emplace_back(pos, pos + N);
+        for (int r = 0; r < N; ++r) pos[r] = last - pos[r];
       }
     }
-    return;
-  }
+  } else {
+    unsigned int available =
+        full & ~(columns | diagonalLeft | diagonalRight);
+    while (available != 0U) {
+      const unsigned int bit = available & (0U - available);
+      available ^= bit;
 
-  unsigned int available =
-      full & ~(columns | diagonalLeft | diagonalRight);
-  while (available != 0U) {
-    const unsigned int bit = available & (0U - available);
-    available ^= bit;
+      const unsigned int nextCols = columns | bit;
+      const unsigned int nextD1 = ((diagonalLeft | bit) << 1) & full;
+      const unsigned int nextD2 = (diagonalRight | bit) >> 1;
+      if ((full & ~(nextCols | nextD1 | nextD2)) == 0U) continue;
 
-    const unsigned int nextCols = columns | bit;
-    const unsigned int nextD1 = ((diagonalLeft | bit) << 1) & full;
-    const unsigned int nextD2 = (diagonalRight | bit) >> 1;
-    if ((full & ~(nextCols | nextD1 | nextD2)) == 0U) continue;
-
-    pos[row] = __builtin_ctz(bit);
-    backtrack(n, row + 1, full, nextCols, nextD1, nextD2, pos, solutions);
+      pos[Row] = __builtin_ctz(bit);
+      backtrack<N, Row + 1>(nextCols, nextD1, nextD2, pos, solutions);
+    }
   }
 }
 
-std::vector<std::vector<int>> solveNQueens(int n) {
-  if (n <= 0 || n > 12) return {};
-  if (n == 1) return {{0}};
-  if (n == 2 || n == 3) return {};
-
-  constexpr unsigned int solutionCounts[13] = {
+template <int N>
+static std::vector<std::vector<int>> solveFixed() {
+  constexpr unsigned int kSolutionCounts[13] = {
       0U, 1U, 0U, 0U, 2U, 10U, 4U, 40U, 92U, 352U, 724U, 2680U, 14200U};
-  const int half = n / 2;
-  const unsigned int full = (1U << n) - 1U;
+  constexpr int half = N / 2;
+  constexpr unsigned int full = (1U << N) - 1U;
 
   std::vector<std::vector<int>> solutions;
-  solutions.reserve(solutionCounts[n]);
+  solutions.reserve(kSolutionCounts[N]);
   int pos[12]{};
 
   for (int col = 0; col < half; ++col) {
     const unsigned int bit = 1U << col;
     pos[0] = col;
-    backtrack(n, 1, full, bit, (bit << 1) & full, bit >> 1, pos,
-              solutions);
+    backtrack<N, 1>(bit, (bit << 1) & full, bit >> 1, pos, solutions);
   }
 
-  if (n % 2 != 0) {
+  if constexpr (N % 2 != 0) {
     const unsigned int bit = 1U << half;
     pos[0] = half;
     const unsigned int diagonalLeft = (bit << 1) & full;
@@ -84,11 +81,39 @@ std::vector<std::vector<int>> solveNQueens(int n) {
       const unsigned int rowBit = 1U << col;
       if ((available & rowBit) == 0U) continue;
       pos[1] = col;
-      backtrack(n, 2, full, bit | rowBit,
-                ((diagonalLeft | rowBit) << 1) & full,
-                (diagonalRight | rowBit) >> 1, pos, solutions);
+      backtrack<N, 2>(bit | rowBit, ((diagonalLeft | rowBit) << 1) & full,
+                      (diagonalRight | rowBit) >> 1, pos, solutions);
     }
   }
 
   return solutions;
+}
+
+std::vector<std::vector<int>> solveNQueens(int n) {
+  if (n <= 0 || n > 12) return {};
+  if (n == 1) return {{0}};
+  if (n == 2 || n == 3) return {};
+
+  switch (n) {
+    case 4:
+      return solveFixed<4>();
+    case 5:
+      return solveFixed<5>();
+    case 6:
+      return solveFixed<6>();
+    case 7:
+      return solveFixed<7>();
+    case 8:
+      return solveFixed<8>();
+    case 9:
+      return solveFixed<9>();
+    case 10:
+      return solveFixed<10>();
+    case 11:
+      return solveFixed<11>();
+    case 12:
+      return solveFixed<12>();
+    default:
+      return {};
+  }
 }

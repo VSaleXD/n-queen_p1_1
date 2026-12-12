@@ -154,99 +154,36 @@ static Boards solveOpen(int n) {
   }
 }
 
-// Kunci tabel transposisi memakai tepat W word (sel sisa), nilai 1 byte.
-template <int W>
-static inline unsigned hashKey(const unsigned long long* a, unsigned mask) {
-  unsigned long long h = a[0] * 0x9E3779B97F4A7C15ULL;
-  if (W > 1) h ^= a[1] * 0xC2B2AE3D27D4EB4FULL;
-  if (W > 2) h ^= a[2] * 0x165667B19E3779F9ULL;
-  h ^= h >> 29;
-  return static_cast<unsigned>(h) & mask;
-}
-
-template <int W>
-static inline bool keyEquals(const unsigned long long* tab, unsigned idx,
-                             const unsigned long long* a) {
-  for (int w = 0; w < W; ++w)
-    if (tab[W * idx + w] != a[w]) return false;
-  return true;
-}
-
-// Hapus sel `removed` dari himpunan sel hidup dan perbarui penghitung segmen.
-template <int W>
-static inline void removeCells(const unsigned long long removed[3],
-                               const int localSeg[144][4],
-                               unsigned char cnt[4][144], int live[4]) {
-  for (int w = 0; w < W; ++w) {
-    unsigned long long m = removed[w];
-    while (m != 0ULL) {
-      const int* seg = localSeg[w * 64 + __builtin_ctzll(m)];
-      m &= m - 1ULL;
-      if (--cnt[0][seg[0]] == 0) --live[0];
-      if (--cnt[1][seg[1]] == 0) --live[1];
-      if (--cnt[2][seg[2]] == 0) --live[2];
-      if (--cnt[3][seg[3]] == 0) --live[3];
-    }
-  }
-}
-
-template <int W>
-static inline void restoreCells(const unsigned long long removed[3],
-                                const int localSeg[144][4],
-                                unsigned char cnt[4][144], int live[4]) {
-  for (int w = 0; w < W; ++w) {
-    unsigned long long m = removed[w];
-    while (m != 0ULL) {
-      const int* seg = localSeg[w * 64 + __builtin_ctzll(m)];
-      m &= m - 1ULL;
-      if (cnt[0][seg[0]]++ == 0) ++live[0];
-      if (cnt[1][seg[1]]++ == 0) ++live[1];
-      if (cnt[2][seg[2]]++ == 0) ++live[2];
-      if (cnt[3][seg[3]]++ == 0) ++live[3];
-    }
-  }
-}
-
 template <int W>
 static void searchComponent(
-    int cellTotal, const int compCells[144], const int segCount[4],
+    int cellTotal, const int compCells[144], int nH, int nV, int nD1, int nD2,
     const unsigned long long hMask[144][3],
+    const unsigned long long vMask[144][3],
+    const unsigned long long d1Mask[144][3],
+    const unsigned long long d2Mask[144][3],
     const unsigned long long attack[144][3], const int localSeg[144][4],
-    int path[144], int& best, std::vector<int>& solutions, size_t base,
-    long long& nodes, std::vector<unsigned long long>& tabKey,
-    std::vector<unsigned char>& tabUb) {
-  const int nH = segCount[0];
+    int path[144], int& best,
+    std::vector<int>& solutions, size_t base, long long& nodes,
+    std::vector<unsigned long long>& tabKey, std::vector<short>& tabUb) {
   unsigned long long avail[146][3];
-  unsigned long long removed[146][3];
   unsigned long long cand[146][3];
   int branchSeg[146];
   bool allowSkip[146];
   bool took[146];
-  // Penghitung sel hidup per segmen (4 arah) dan jumlah segmen hidup.
-  unsigned char cnt[4][144];
-  int live[4];
   // Tabel transposisi: himpunan sel sisa -> batas atas nilai optimum.
   bool storeOn[146];
   unsigned storeIdx[146];
   size_t entrySize[146];
   int entryBest[146];
-  constexpr unsigned kTableSize = 4096u;
+  constexpr unsigned kTableSize = 16384u;
   constexpr long long kTableThreshold = 3000;
-  unsigned tabMask =
-      tabUb.empty() ? 0u : static_cast<unsigned>(tabUb.size() - 1);
+  unsigned tabMask = tabUb.empty() ? 0u : static_cast<unsigned>(tabUb.size() - 1);
   long long localNodes = 0;
 
-  for (int d = 0; d < 4; ++d) {
-    for (int sg = 0; sg < segCount[d]; ++sg) cnt[d][sg] = 0;
-    live[d] = segCount[d];
-  }
-  for (int c = 0; c < cellTotal; ++c)
-    for (int d = 0; d < 4; ++d) ++cnt[d][localSeg[c][d]];
   for (int w = 0; w < W; ++w) {
     const int lo = w * 64;
-    const int rest = cellTotal - lo;
-    avail[0][w] =
-        rest >= 64 ? ~0ULL : (rest <= 0 ? 0ULL : ((1ULL << rest) - 1ULL));
+    const int cnt = cellTotal - lo;
+    avail[0][w] = cnt >= 64 ? ~0ULL : (cnt <= 0 ? 0ULL : ((1ULL << cnt) - 1ULL));
   }
 
   int level = 0;
@@ -258,15 +195,28 @@ static void searchComponent(
       ++nodes;
       storeOn[level] = false;
       if (tabMask == 0 && ++localNodes == kTableThreshold) {
-        tabKey.assign(static_cast<size_t>(W) * kTableSize, 0ULL);
-        tabUb.assign(kTableSize, static_cast<unsigned char>(255));
+        tabKey.assign(3u * kTableSize, 0ULL);
+        tabUb.assign(kTableSize, static_cast<short>(-1));
         tabMask = kTableSize - 1u;
       }
       const unsigned long long* a = avail[level];
-      bool ok = true;
-      const int aliveH = live[0];
+      bool alive = true;
+      int aliveH = 0;
+      int minRem = 1 << 20;
+      int minSeg = -1;
+      int forcedSeg = -1;
+      for (int h = 0; h < nH; ++h) {
+        int rem = 0;
+        for (int w = 0; w < W; ++w)
+          rem += __builtin_popcountll(a[w] & hMask[h][w]);
+        if (rem != 0) {
+          ++aliveH;
+          if (rem < minRem) { minRem = rem; minSeg = h; }
+          if (rem == 1 && forcedSeg < 0) forcedSeg = h;
+        }
+      }
       if (placed + aliveH < best) {
-        ok = false;
+        alive = false;
       } else if (aliveH == 0) {
         if (placed > best) {
           best = placed;
@@ -274,67 +224,84 @@ static void searchComponent(
         }
         if (placed == best && placed > 0)
           solutions.insert(solutions.end(), path, path + placed);
-        ok = false;
+        alive = false;
       } else {
         unsigned tIdx = 0;
         bool tableCut = false;
         if (tabMask != 0) {
-          tIdx = hashKey<W>(a, tabMask);
-          if (tabUb[tIdx] != 255 && keyEquals<W>(tabKey.data(), tIdx, a)) {
+          const unsigned long long k0 = a[0];
+          const unsigned long long k1 = W > 1 ? a[1] : 0ULL;
+          const unsigned long long k2 = W > 2 ? a[2] : 0ULL;
+          unsigned long long hsh = k0 * 0x9E3779B97F4A7C15ULL ^
+                                   k1 * 0xC2B2AE3D27D4EB4FULL ^
+                                   k2 * 0x165667B19E3779F9ULL;
+          hsh ^= hsh >> 29;
+          tIdx = static_cast<unsigned>(hsh) & tabMask;
+          if (tabUb[tIdx] >= 0 && tabKey[3u * tIdx] == k0 &&
+              tabKey[3u * tIdx + 1] == k1 && tabKey[3u * tIdx + 2] == k2) {
             if (placed + tabUb[tIdx] < best) tableCut = true;
           }
         }
         if (tableCut) {
-          ok = false;
+          alive = false;
         } else {
-          int bound = aliveH;
-          if (live[1] < bound) bound = live[1];
-          if (live[2] < bound) bound = live[2];
-          if (live[3] < bound) bound = live[3];
-          if (level >= 16 && (level & 15) == 0) {
-            const int splitBound = dynamicComponentBound(cellTotal, a, localSeg);
-            if (splitBound < bound) bound = splitBound;
-          }
-          if (placed + bound < best) {
-            ok = false;
+        int aliveV = 0;
+        for (int v = 0; v < nV; ++v) {
+          unsigned long long any = 0ULL;
+          for (int w = 0; w < W; ++w) any |= a[w] & vMask[v][w];
+          aliveV += any != 0ULL;
+        }
+        int aliveD1 = 0;
+        for (int d = 0; d < nD1; ++d) {
+          unsigned long long any = 0ULL;
+          for (int w = 0; w < W; ++w) any |= a[w] & d1Mask[d][w];
+          aliveD1 += any != 0ULL;
+        }
+        int aliveD2 = 0;
+        for (int d = 0; d < nD2; ++d) {
+          unsigned long long any = 0ULL;
+          for (int w = 0; w < W; ++w) any |= a[w] & d2Mask[d][w];
+          aliveD2 += any != 0ULL;
+        }
+        int bound = aliveH;
+        if (aliveV < bound) bound = aliveV;
+        if (aliveD1 < bound) bound = aliveD1;
+        if (aliveD2 < bound) bound = aliveD2;
+        // Amortize the connectivity scan by checking once per 16 placements.
+        if (level >= 16 && (level & 15) == 0) {
+          const int splitBound = dynamicComponentBound(
+              cellTotal, a, localSeg);
+          if (splitBound < bound) bound = splitBound;
+        }
+        if (placed + bound < best) {
+          alive = false;
+        } else {
+          int seg;
+          if (placed + aliveH == best && forcedSeg >= 0) {
+            seg = forcedSeg;
+            allowSkip[level] = false;
           } else {
-            int minRem = 1 << 20;
-            int minSeg = -1;
-            int forcedSeg = -1;
-            for (int h = 0; h < nH; ++h) {
-              const int rem = cnt[0][h];
-              if (rem != 0) {
-                if (rem < minRem) { minRem = rem; minSeg = h; }
-                if (rem == 1 && forcedSeg < 0) forcedSeg = h;
-              }
-            }
-            int seg;
-            if (placed + aliveH == best && forcedSeg >= 0) {
-              seg = forcedSeg;
-              allowSkip[level] = false;
-            } else {
-              seg = minSeg;
-              allowSkip[level] = true;
-            }
-            branchSeg[level] = seg;
-            for (int w = 0; w < W; ++w) cand[level][w] = a[w] & hMask[seg][w];
-            if (tabMask != 0) {
-              storeOn[level] = true;
-              storeIdx[level] = tIdx;
-              entrySize[level] = solutions.size();
-              entryBest[level] = best;
-            }
+            seg = minSeg;
+            allowSkip[level] = true;
+          }
+          branchSeg[level] = seg;
+          for (int w = 0; w < W; ++w) cand[level][w] = a[w] & hMask[seg][w];
+          if (tabMask != 0) {
+            storeOn[level] = true;
+            storeIdx[level] = tIdx;
+            entrySize[level] = solutions.size();
+            entryBest[level] = best;
           }
         }
+        }
       }
-      if (!ok) descend = false;
+      if (!alive) descend = false;
     }
 
     if (!descend) {
       if (level == 0) break;
       --level;
       if (took[level]) --placed;
-      restoreCells<W>(removed[level], localSeg, cnt, live);
     }
 
     int c = -1;
@@ -346,11 +313,8 @@ static void searchComponent(
       }
     }
     if (c >= 0) {
-      for (int w = 0; w < W; ++w) {
-        removed[level][w] = avail[level][w] & attack[c][w];
+      for (int w = 0; w < W; ++w)
         avail[level + 1][w] = avail[level][w] & ~attack[c][w];
-      }
-      removeCells<W>(removed[level], localSeg, cnt, live);
       path[placed++] = compCells[c];
       took[level] = true;
       ++level;
@@ -360,11 +324,8 @@ static void searchComponent(
     if (allowSkip[level]) {
       allowSkip[level] = false;
       const int seg = branchSeg[level];
-      for (int w = 0; w < W; ++w) {
-        removed[level][w] = avail[level][w] & hMask[seg][w];
+      for (int w = 0; w < W; ++w)
         avail[level + 1][w] = avail[level][w] & ~hMask[seg][w];
-      }
-      removeCells<W>(removed[level], localSeg, cnt, live);
       took[level] = false;
       ++level;
       descend = true;
@@ -378,11 +339,17 @@ static void searchComponent(
         if (ub >= 0) {
           const unsigned idx = storeIdx[level];
           const unsigned long long* a = avail[level];
-          if (tabUb[idx] != 255 && keyEquals<W>(tabKey.data(), idx, a)) {
-            if (ub < tabUb[idx]) tabUb[idx] = static_cast<unsigned char>(ub);
+          const unsigned long long k0 = a[0];
+          const unsigned long long k1 = W > 1 ? a[1] : 0ULL;
+          const unsigned long long k2 = W > 2 ? a[2] : 0ULL;
+          if (tabUb[idx] >= 0 && tabKey[3u * idx] == k0 &&
+              tabKey[3u * idx + 1] == k1 && tabKey[3u * idx + 2] == k2) {
+            if (ub < tabUb[idx]) tabUb[idx] = static_cast<short>(ub);
           } else {
-            for (int w = 0; w < W; ++w) tabKey[W * idx + w] = a[w];
-            tabUb[idx] = static_cast<unsigned char>(ub);
+            tabKey[3u * idx] = k0;
+            tabKey[3u * idx + 1] = k1;
+            tabKey[3u * idx + 2] = k2;
+            tabUb[idx] = static_cast<short>(ub);
           }
         }
       }
@@ -404,7 +371,7 @@ static Boards solveWithWalls(
   unsigned long long attack[144][3];
 
   std::vector<unsigned long long> tabKey;
-  std::vector<unsigned char> tabUb;
+  std::vector<short> tabUb;
   std::vector<int> solutions;
   size_t componentOffset[144];
   size_t componentSolutionCount[144];
@@ -450,17 +417,20 @@ static Boards solveWithWalls(
       solutions.resize(base);
       int searchBest = best;
       if (words == 1)
-        searchComponent<1>(k, cells, segCount, segMask[0], attack, localSeg,
-                           path, searchBest, solutions, base, nodes, tabKey,
-                           tabUb);
+        searchComponent<1>(k, cells, segCount[0], segCount[1], segCount[2],
+                           segCount[3], segMask[0], segMask[1], segMask[2],
+                           segMask[3], attack, localSeg, path, searchBest,
+                           solutions, base, nodes, tabKey, tabUb);
       else if (words == 2)
-        searchComponent<2>(k, cells, segCount, segMask[0], attack, localSeg,
-                           path, searchBest, solutions, base, nodes, tabKey,
-                           tabUb);
+        searchComponent<2>(k, cells, segCount[0], segCount[1], segCount[2],
+                           segCount[3], segMask[0], segMask[1], segMask[2],
+                           segMask[3], attack, localSeg, path, searchBest,
+                           solutions, base, nodes, tabKey, tabUb);
       else
-        searchComponent<3>(k, cells, segCount, segMask[0], attack, localSeg,
-                           path, searchBest, solutions, base, nodes, tabKey,
-                           tabUb);
+        searchComponent<3>(k, cells, segCount[0], segCount[1], segCount[2],
+                           segCount[3], segMask[0], segMask[1], segMask[2],
+                           segMask[3], attack, localSeg, path, searchBest,
+                           solutions, base, nodes, tabKey, tabUb);
       if (solutions.size() > base || best <= 1) break;
     }
 
