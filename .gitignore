@@ -1,6 +1,7 @@
 node_modules/
 dist/
 Solver/dist/
-Solver/fiks/
 *.log
 .DS_Store
+
+proyekAkhir

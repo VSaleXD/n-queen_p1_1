@@ -1,0 +1,75 @@
+use std::io::{self, BufRead};
+
+fn solve(
+    board: &[[u8; 8]; 8],
+    row: usize,
+    occupied_col: &mut [bool; 8],
+    occupied_primary: &mut [bool; 16],
+    occupied_secondary: &mut [bool; 16],
+    ans: &mut i32,
+) {
+    if row == 8 {
+        *ans += 1;
+        return;
+    }
+
+    for col in 0..8 {
+        let primary_idx = (row as isize - col as isize + 8) as usize;
+        let secondary_idx = row + col;
+
+        if board[row][col] == b'*'
+            || occupied_col[col]
+            || occupied_primary[primary_idx]
+            || occupied_secondary[secondary_idx]
+        {
+            continue;
+        }
+
+        occupied_col[col] = true;
+        occupied_primary[primary_idx] = true;
+        occupied_secondary[secondary_idx] = true;
+
+        solve(
+            board,
+            row + 1,
+            occupied_col,
+            occupied_primary,
+            occupied_secondary,
+            ans,
+        );
+
+        occupied_col[col] = false;
+        occupied_primary[primary_idx] = false;
+        occupied_secondary[secondary_idx] = false;
+    }
+}
+
+fn main() {
+    let stdin = io::stdin();
+    let mut board = [[b'.'; 8]; 8];
+    let mut r = 0;
+
+    for line in stdin.lock().lines().map_while(Result::ok) {
+        let trimmed = line.trim();
+        if trimmed.len() == 8 && r < 8 {
+            board[r].copy_from_slice(trimmed.as_bytes());
+            r += 1;
+        }
+    }
+
+    let mut occupied_col = [false; 8];
+    let mut occupied_primary = [false; 16];
+    let mut occupied_secondary = [false; 16];
+
+    let mut ans = 0;
+    solve(
+        &board,
+        0,
+        &mut occupied_col,
+        &mut occupied_primary,
+        &mut occupied_secondary,
+        &mut ans,
+    );
+
+    println!("{ans}");
+}

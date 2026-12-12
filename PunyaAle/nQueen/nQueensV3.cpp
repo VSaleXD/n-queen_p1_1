@@ -1,6 +1,5 @@
 #include <vector>
 
-
 namespace {
 
 void backtrack(
