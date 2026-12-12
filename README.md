@@ -1,3 +1,21 @@
+## Team solvers and experiment logs
+
+The repository keeps individual algorithm work separate from the solvers selected for the tester:
+
+| Work | Location | Contents |
+| --- | --- | --- |
+| Ale's experiments | [`PunyaAle/nQueen/`](./PunyaAle/nQueen/) and [`PunyaAle/walledQueen/`](./PunyaAle/walledQueen/) | Normal and Walled solver versions, validators, and supporting notes |
+| Arya's implementations | [`punyaArya/`](./punyaArya/) | Normal and Pre-placed solver work |
+| Kemas's implementations | [`punyaKemas/`](./punyaKemas/) | Normal, Holes, and Walled solver work |
+| Integrated solvers | [`Solver/fiks/`](./Solver/fiks/) | The four selected solvers used by the tester: Normal, Pre-placed, Holes, and Walled |
+
+The individual-work folders are for source versions and experiments. The tester builds the `.cpp` files directly inside `Solver/<category>/`; it does not compile candidates from the individual-work folders. The `fiks` category appears in the solver list in the app.
+
+Available group experiment records:
+
+- [Normal N-Queens experiments](./log_eksperimen/log_eksperimen_nqueen.md) — implementation comparisons and recorded validation, runtime, memory, and compile measurements.
+- [Walled N-Queen experiments](./log_eksperimen/log_eksperimen_walled_queen.md) — Walled solver development, test coverage, and WASM benchmark results. Results are labeled by the solver version that was actually measured.
+
 # N-Queen Algorithm Tester & Visualizer
 
 A local browser app for testing N-Queens solvers written in C++. A solver is a plain function: it gets the problem as arguments and returns every solution, like any N-Queens exercise. Solvers are compiled to WebAssembly and run in a Web Worker. The app times the function over several runs and measures its memory, checks everything it returned, and lets you browse the returned solutions and the board where something went wrong. Four example solvers come with it, one for each problem case, and you write your own.
@@ -324,6 +342,8 @@ Notes:
 - The worker (`Tester/Execution/measure.ts`) runs the solver 1 + 7 times and reports `started` and `solved` around every run, so the cutoff timer runs between them in each of the eight. It reports the outcome of the first run as soon as it is checked; the session judges it at once and shows it. A timed run that goes over the cutoff or fails only spoils the measurement: the status of the first run stands. Checking the result takes as long as it takes.
 - Stop terminates the worker, also while the timed runs go on, and drops the result that was shown. While a run goes on every other control is off, so that the board cannot be changed under it.
 
+
+
 ## Project layout
 
 ```
@@ -344,6 +364,10 @@ Solver/
   example/                    bruteforce-normal, -preplaced, -holes, -walled: the examples to read
   <category>/<name>.cpp       your solvers: the folder is the category in the app, the file its name
   dist/                       build output and manifest.json (generated, git-ignored)
+PunyaAle/                     Ale's Normal and Walled solver experiments
+punyaArya/                    Arya's Normal and Pre-placed solver work
+punyaKemas/                   Kemas's Normal, Holes, and Walled solver work
+log_eksperimen/                group experiment logs and benchmark records
 ```
 
 ## Credits
