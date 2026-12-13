@@ -4,12 +4,10 @@ The repository keeps individual algorithm work separate from the solvers selecte
 
 | Work | Location | Contents |
 | --- | --- | --- |
-| Ale's experiments | [`PunyaAle/nQueen/`](./PunyaAle/nQueen/) and [`PunyaAle/walledQueen/`](./PunyaAle/walledQueen/) | Normal and Walled solver versions, validators, and supporting notes |
-| Arya's implementations | [`punyaArya/`](./punyaArya/) | Normal and Pre-placed solver work |
+| Ale's experiments | [`PunyaAle/nQueen/`](./PunyaAle/nQueen/) and [`PunyaAle/walledQueen/`](./PunyaAle/walledQueen/) | Normal and Walled solver |
+| Arya's implementations | [`punyaArya/`](./punyaArya/) | Normal and Pre-placed solver |
 | Kemas's implementations | [`punyaKemas/`](./punyaKemas/) | Normal, Holes, and Walled solver work |
 | Integrated solvers | [`Solver/fiks/`](./Solver/fiks/) | The four selected solvers used by the tester: Normal, Pre-placed, Holes, and Walled |
-
-The individual-work folders are for source versions and experiments. The tester builds the `.cpp` files directly inside `Solver/<category>/`; it does not compile candidates from the individual-work folders. The `fiks` category appears in the solver list in the app.
 
 Available group experiment records:
 
